@@ -1,0 +1,41 @@
+name: Release
+on: workflow_dispatch
+permissions:
+  contents: write
+jobs:
+  build:
+    strategy:
+      matrix:
+        os: [ubuntu-22.04, windows-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install pygame==2.6.1 pyinstaller pillow
+      - run: pyinstaller --onefile --windowed --name Lumbre --icon icon.png --add-data "kufi.ttf:." --add-data "icon.png:." lumbre.py
+      - uses: actions/upload-artifact@v4
+        with:
+          name: bin-${{ matrix.os }}
+          path: dist/*
+  release:
+    needs: build
+    runs-on: ubuntu-22.04
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          path: bin
+      - run: |
+          mkdir -p linux/Lumbre windows/Lumbre
+          cp bin/bin-ubuntu-22.04/Lumbre linux/Lumbre/
+          cp bin/bin-windows-latest/Lumbre.exe windows/Lumbre/
+          chmod +x linux/Lumbre/Lumbre
+          cp README.txt FONT_LICENSE.txt linux/Lumbre/
+          cp README.txt FONT_LICENSE.txt windows/Lumbre/
+          tar -czf Lumbre-Linux.tar.gz -C linux Lumbre
+          (cd windows && zip -r ../Lumbre-Windows.zip Lumbre)
+          gh release create v1.0 Lumbre-Linux.tar.gz Lumbre-Windows.zip --title "Lumbre 1.0" --notes "First release." || gh release upload v1.0 Lumbre-Linux.tar.gz Lumbre-Windows.zip --clobber
