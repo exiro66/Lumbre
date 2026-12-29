@@ -4,7 +4,17 @@ import random
 from array import array
 from pathlib import Path
 import pygame
-from pygame._sdl2 import controller
+try:
+    from pygame._sdl2 import controller
+except ImportError:
+    class controller:
+        init = staticmethod(lambda: None)
+        get_count = staticmethod(lambda: 0)
+        is_controller = staticmethod(lambda i: False)
+if not hasattr(pygame.transform, "scale_by"):
+    def _scale_by(s, k):
+        return pygame.transform.scale(s, (int(s.get_width() * k), int(s.get_height() * k)))
+    pygame.transform.scale_by = _scale_by
 
 ANCHO, ALTO, T, N = 480, 270, 14, 19
 MX, MY, PX, HZ = 4, 2, 375, 22050
@@ -23,7 +33,7 @@ import sys
 CARPETA = Path(sys.executable if getattr(sys, "frozen", False) else __file__).resolve().parent
 RECURSOS = Path(getattr(sys, "_MEIPASS", CARPETA))
 FUENTE_AR = RECURSOS / "kufi.ttf"
-GUARDADO = CARPETA / "save.json"
+GUARDADO = Path(os.environ.get("ANDROID_PRIVATE", CARPETA)) / "save.json"
 os.environ.setdefault("SDL_VIDEO_X11_WMCLASS", "lumbre")
 os.environ.setdefault("SDL_VIDEO_WAYLAND_WMCLASS", "lumbre")
 os.environ.setdefault("SDL_WINDOWS_DPI_AWARENESS", "permonitorv2")
@@ -1252,6 +1262,7 @@ class Juego:
         self.aj = {**base, **guardado}
         self.aj["teclas"] = {**self.TECLAS_BASE, **guardado.get("teclas", {})}
         self.aj["mando"] = {**self.MANDO_BASE, **guardado.get("mando", {})}
+        self.aj["exacto"], self.aj["temblor"] = False, True
         self.datos["ajustes"] = self.aj
 
 
@@ -3755,14 +3766,17 @@ class Juego:
                  (1, "Tamaño de ventana", f"{ancho} x {alto}"),
                  (2, "Píxel exacto", si(a["exacto"])),
                  (3, "Temblor de pantalla", si(a["temblor"])),
-                 (4, "Música", f"{a["musica"] * 10}%"),
-                 (5, "Efectos", f"{a["efectos"] * 10}%"),
+                 (4, "Música", f"{a['musica'] * 10}%"),
+                 (5, "Efectos", f"{a['efectos'] * 10}%"),
                  (8, "Idioma", nombres[self.IDIOMAS.index(self.idioma())]),
-                 (6, "Controles", ">"), (7, "Volver", "")]
+                 (6, "Controles", self.modo_tactil() if self.tactil else ">"), (7, "Volver", "")]
+        filas = [f for f in filas if f[0] not in ((0, 1, 2, 3) if self.tactil else (2, 3))]
+        if self.opcion not in [f[0] for f in filas]:
+            self.opcion = filas[0][0]
         dx = self.cartel((70, 10, 340, 254))
         self.escribir("Ajustes", 17, (240, 255, 110), self.grande, 240 + dx)
         for i, (cual, nombre, valor) in enumerate(filas):
-            y = 40 + i * 22
+            y = (84 if self.tactil else 62) + i * 22
             self.opcion_ui((82 + dx, y, 316, 20), cual == self.opcion)
             self.texto_izq(nombre, 100 + dx, y + 5)
             if valor:
@@ -4226,6 +4240,215 @@ class Juego:
     # ---------- texto de carga ----------
     TRAD["Cargando..."] = ["Loading...", "Chargement...", "جار التحميل..."]
 
+    # ---------- controles tactiles ----------
+    TRAD["Deslizar"] = ["Swipe", "Glisser", "السحب"]
+    TRAD["Cruceta"] = ["D-pad", "Croix", "الأسهم"]
+    tactil = "ANDROID_ARGUMENT" in os.environ or "TOUCH" in os.environ
+    dedos, rects, rects_nuevos, botones_px = {}, [], [], {}
+    tdir, zona = (0, 0), (0, 0, 1.0)
+    DIBUJOS = {
+        "arriba": "............ ............ .....##..... ....####.... ...######... ..########.. .##########. ............",
+        "abajo": "............ ............ .##########. ..########.. ...######... ....####.... .....##..... ............",
+        "izq": ".......#.... ......##.... .....###.... ....####.... ....####.... .....###.... ......##.... .......#....",
+        "der": "....#....... ....##...... ....###..... ....####.... ....####.... ....###..... ....##...... ....#.......",
+        "dash": ".##...##.... ..##...##... ...##...##.. ....##...##. ....##...##. ...##...##.. ..##...##... .##...##....",
+        "destello": ".....##..... .#...##...#. ..#......#.. ....####.... ##.######.## ....####.... ..#..##..#.. .#...##...#.",
+        "luz": "....####.... ...######... ..########.. ..########.. ...######... ....####.... ....#..#.... ....####....",
+        "pausa": "..###..###.. ..###..###.. ..###..###.. ..###..###.. ..###..###.. ..###..###.. ..###..###.. ..###..###..",
+        "atras": "....#....... ...##....... ..########.. .#########.. ..########.. ...##....... ....#....... ............",
+    }
+    _pintar_t, _leer_t, _libre_t, _opcion_t, _orden_t = pintar_hd, leer_mando, direccion_libre, opcion_ui, orden
+    def modo_tactil(self):
+        return "Cruceta" if self.aj.get("tactil") == "cruceta" else "Deslizar"
+    def orden(self, cmd):
+        if self.tactil and self.estado == "ajustes" and self.opcion == 6 and cmd in ("izq", "der", "ok"):
+            self.aj["tactil"] = "deslizar" if self.aj.get("tactil") == "cruceta" else "cruceta"
+            self.guardar()
+            return True
+        r = self._orden_t(cmd)
+        if self.tactil and self.estado == "ajustes" and self.opcion in (0, 1):
+            self.opcion = 7 if cmd == "arriba" else 2
+        return r
+    def opcion_ui(self, rect, activo):
+        self.rects_nuevos.append(pygame.Rect(rect).move(self.desp, 0))
+        self._opcion_t(rect, activo)
+    def leer_mando(self):
+        self._leer_t()
+        if "dash" in self.dedos.values() or (self.tactil and self.susto > 0):
+            self.corre = True
+    def direccion_libre(self):
+        return self.tdir if self.tdir != (0, 0) else self._libre_t()
+    _fila_t, _icono_t = fila, icono
+    def fila(self, *a, **k):
+        if not self.tactil:
+            return self._fila_t(*a, **k)
+    def icono(self, *a, **k):
+        if not self.tactil:
+            return self._icono_t(*a, **k)
+        return pygame.Surface((1, 1), pygame.SRCALPHA)
+    def zonas(self):
+        w, h = self.ventana.get_size()
+        b, m = int(h * .13), int(h * .03)
+        ox, oy, e = self.zona
+        d = getattr(self, "margen", 0) * 2
+        def panel(x, y, l):
+            return pygame.Rect(int(ox + (x + d) * e), int(oy + y * e), int(l * e), int(l * e))
+        z = {}
+        if self.estado == "juego":
+            z["pausa"] = panel(451, 6, 23)
+            z["luz"] = panel(316, 224, 42)
+            z["destello"] = panel(370, 224, 42)
+            z["dash"] = panel(424, 224, 42)
+            if self.aj.get("tactil") == "cruceta":
+                for nom, x, y in (("arriba", 1, 3), ("izq", 0, 2), ("der", 2, 2), ("abajo", 1, 1)):
+                    z[nom] = pygame.Rect(m + x * b, h - m - y * b, b, b)
+        elif self.estado != "menu" or self.en_niveles or self.en_bonus or self.pide_dificultad:
+            z["atras"] = pygame.Rect(w - m - b * 3 // 4, m, b * 3 // 4, b * 3 // 4)
+        return z
+    def boton_px(self, nom, lado, activo):
+        clave = (nom, lado, activo)
+        if clave not in self.botones_px:
+            s = pygame.Surface((16, 16), pygame.SRCALPHA)
+            borde = (255, 225, 120, 190) if activo else (200, 205, 235, 120)
+            s.fill(borde, (2, 0, 12, 16))
+            s.fill(borde, (0, 2, 16, 12))
+            s.fill(borde, (1, 1, 14, 14))
+            dentro = (90, 70, 30, 150) if activo else (15, 18, 45, 85)
+            s.fill(dentro, (2, 1, 12, 14))
+            s.fill(dentro, (1, 2, 14, 12))
+            for y, linea in enumerate(self.DIBUJOS[nom].split()):
+                for x, c in enumerate(linea):
+                    if c == "#":
+                        s.fill((240, 255, 130, 200), (x + 2, y + 4, 1, 1))
+            self.botones_px[clave] = pygame.transform.scale(s, (lado, lado))
+        return self.botones_px[clave]
+    def pintar_hd(self, tam, ox, oy):
+        aw = ANCHO if self.amplio is None else self.amplio.get_width()
+        self._pintar_t(tam, ox, oy)
+        self.zona = (ox, oy, tam[0] / aw)
+        self.rects, self.rects_nuevos = self.rects_nuevos, []
+        if not self.tactil or not hasattr(self, "opcion"):
+            return
+        if "ANDROID_ARGUMENT" not in os.environ:
+            pygame.mouse.set_visible(True)
+        if self.estado != "juego":
+            self.tdir = (0, 0)
+        for nom, r in self.zonas().items():
+            activo = nom in self.dedos.values()
+            if nom in ("arriba", "abajo", "izq", "der"):
+                activo = self.tdir == self.VECTORES[nom]
+            trozo = pygame.Surface(r.size, 0, 24)
+            trozo.blit(self.ventana, (0, 0), r)
+            trozo.blit(self.boton_px(nom, r.w, activo), (0, 0))
+            self.ventana.blit(trozo, r)
+    def toque(self, e):
+        if e.type in (pygame.FINGERDOWN, pygame.FINGERMOTION, pygame.FINGERUP):
+            w, h = self.ventana.get_size()
+            dedo, pos = e.finger_id, (e.x * w, e.y * h)
+        elif getattr(e, "touch", False):
+            return True
+        else:
+            dedo, pos = "raton", e.pos
+            if e.type != pygame.MOUSEMOTION and e.button != 1:
+                return True
+        if e.type in (pygame.FINGERUP, pygame.MOUSEBUTTONUP):
+            if self.dedos.pop(dedo, None) in ("cruz", "desliza"):
+                self.tdir = (0, 0)
+            return True
+        if e.type in (pygame.FINGERMOTION, pygame.MOUSEMOTION):
+            papel = self.dedos.get(dedo)
+            if papel == "cruz":
+                self.cruz(pos)
+            elif papel == "desliza":
+                dx, dy = pos[0] - self.ancla[0], pos[1] - self.ancla[1]
+                if max(abs(dx), abs(dy)) > self.ventana.get_height() * .04:
+                    self.ancla = pos
+                    self.girar((1 if dx > 0 else -1, 0) if abs(dx) > abs(dy) else (0, 1 if dy > 0 else -1))
+            return True
+        self.con_mando = False
+        for nom, r in self.zonas().items():
+            if r.collidepoint(pos):
+                if nom in ("arriba", "abajo", "izq", "der"):
+                    self.dedos[dedo] = "cruz"
+                    self.cruz(pos)
+                    return True
+                self.dedos[dedo] = nom
+                if nom == "atras":
+                    return self.orden("atras")
+                self.accion(nom)
+                return True
+        if self.estado == "juego":
+            if self.aj.get("tactil") != "cruceta":
+                self.dedos[dedo], self.ancla = "desliza", pos
+            return True
+        self.dedos[dedo] = "otro"
+        return self.tocar_menu((pos[0] - self.zona[0]) / self.zona[2], (pos[1] - self.zona[1]) / self.zona[2])
+    def girar(self, v):
+        self.quiero, self.tdir = v, v
+    def cruz(self, pos):
+        z = self.zonas()
+        if "izq" not in z:
+            return
+        cx, cy = z["arriba"].centerx, z["izq"].centery
+        dx, dy = pos[0] - cx, pos[1] - cy
+        if max(abs(dx), abs(dy)) > z["izq"].w * .25:
+            self.girar((1 if dx > 0 else -1, 0) if abs(dx) > abs(dy) else (0, 1 if dy > 0 else -1))
+    def tocar_menu(self, x, y):
+        if self.estado == "menu" and (self.en_niveles or self.en_bonus) and not self.pide_dificultad:
+            if not self.rects:
+                return True
+            volver = self.rects[-1]
+            total = 5 if self.en_bonus else 15
+            if volver.collidepoint(x, y):
+                self.opcion = total
+                return self.orden("ok")
+            bx = x - (volver.x - 34)
+            for i in range(total):
+                if self.en_bonus:
+                    r = pygame.Rect(20, 48 + i * 36, 144, 32)
+                else:
+                    r = pygame.Rect(22 + i % 3 * 49, 48 + i // 3 * 36, 45, 32)
+                if r.collidepoint(bx, y):
+                    if self.opcion == i:
+                        return self.orden("ok")
+                    self.opcion = i
+                    if not self.en_bonus:
+                        self.sel = i + 1
+            return True
+        if self.estado == "menu" and not (self.en_niveles or self.en_bonus or self.pide_dificultad):
+            i = int((y - 100) // 21)
+            if 30 <= x <= 230 and 0 <= i < 5:
+                self.opcion = i
+                return self.orden("ok")
+            return True
+        for j, r in enumerate(self.rects):
+            if not r.collidepoint(x, y):
+                continue
+            if self.estado == "ajustes":
+                orden_filas = [4, 5, 8, 6, 7]
+                self.opcion = orden_filas[j % 5]
+                if self.opcion in (6, 7):
+                    return self.orden("ok")
+                return self.orden("izq" if x < r.centerx else "der")
+            if self.pide_dificultad:
+                self.eleccion = j
+            else:
+                self.opcion = j
+            return self.orden("ok")
+        if self.estado in ("tarjeta", "victoria") or (self.estado == "pausa" and not self.rects):
+            return self.orden("ok")
+        return True
+
+    # ---------- ajustes reducidos ----------
+    _orden_z = orden
+    def orden(self, cmd):
+        if self.estado == "ajustes" and cmd in ("arriba", "abajo"):
+            filas = [4, 5, 8, 6, 7] if self.tactil else [0, 1, 4, 5, 8, 6, 7]
+            i = filas.index(self.opcion) if self.opcion in filas else 0
+            self.opcion = filas[(i + (1 if cmd == "abajo" else -1)) % len(filas)]
+            return True
+        return self._orden_z(cmd)
+
     # ---------- bucle ----------
     def correr(self):
         self.chica = pygame.font.Font(None, 17)
@@ -4240,6 +4463,8 @@ class Juego:
             for e in pygame.event.get():
                 if e.type == pygame.QUIT:
                     activo = False
+                elif self.tactil and e.type in (pygame.MOUSEBUTTONDOWN, pygame.MOUSEMOTION, pygame.MOUSEBUTTONUP, pygame.FINGERDOWN, pygame.FINGERMOTION, pygame.FINGERUP):
+                    activo = self.toque(e) and activo
                 elif e.type == pygame.KEYDOWN:
                     self.con_mando = False
                     activo = self.tecla(e.key) and activo
