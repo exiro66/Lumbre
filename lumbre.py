@@ -4014,7 +4014,7 @@ class Juego:
         aw = ANCHO
         if w / h > 1.9:
             k = min(w / ANCHO, h / ALTO)
-            if self.aj["exacto"] and k >= 1:
+            if self.aj.get("exacto") and k >= 1:
                 k = int(k)
             aw = max(ANCHO, min(960, int(w / k) // 2 * 2))
         if self.amplio is None or self.amplio.get_width() != aw:
@@ -4187,12 +4187,14 @@ class Juego:
         self.mostrar()
         self.aplicar_video()
         mandos = [controller.Controller(i) for i in range(controller.get_count()) if controller.is_controller(i)]
-        lz = pygame.Surface((ANCHO, ALTO))
+        w, h = pygame.display.get_surface().get_size()
+        lw, lh = max(ANCHO, round(ALTO * w / h)), max(ALTO, round(ANCHO * h / w))
+        lz = pygame.Surface((lw, lh))
         azar = random.Random(3)
-        estrellas = [(azar.randrange(ANCHO), azar.randrange(ALTO), azar.random() * 6) for _ in range(70)]
+        estrellas = [(azar.randrange(lw), azar.randrange(lh), azar.random() * 6) for _ in range(70 * lw * lh // (ANCHO * ALTO))]
         texto = self.letras("Exiro" + chr(39) + "s Team", (240, 255, 110), 3)
         ancho, alto = texto.get_size()
-        x0, y0 = (ANCHO - ancho) // 2, (ALTO - alto) // 2
+        x0, y0 = (lw - ancho) // 2, (lh - alto) // 2
         reloj, t, sono = pygame.time.Clock(), 0.0, False
         saltar = [pygame.KEYDOWN, pygame.MOUSEBUTTONDOWN, pygame.CONTROLLERBUTTONDOWN, pygame.QUIT]
         while t < 4.0:
@@ -4209,7 +4211,7 @@ class Juego:
             paso = min(1.0, max(0.0, (t - .4) / 1.8))
             paso = paso * paso * (3 - 2 * paso)
             bx = -20 + (x0 + ancho + 34) * paso
-            by = ALTO // 2 + math.sin(paso * math.pi * 3) * 26 * (1 - paso) + math.sin(t * 5) * 2
+            by = lh // 2 + math.sin(paso * math.pi * 3) * 26 * (1 - paso) + math.sin(t * 5) * 2
             visto = int(max(0, min(ancho, bx - x0)))
             previo, self.lienzo = self.lienzo, lz
             if visto:
@@ -4221,13 +4223,13 @@ class Juego:
                     sono = True
                     self.tocar("rescate")
                 largo = int(ancho * min(1.0, (t - 2.2) / .5))
-                lz.fill((255, 190, 90), (ANCHO // 2 - largo // 2, y0 + alto + 5, largo, 2))
+                lz.fill((255, 190, 90), (lw // 2 - largo // 2, y0 + alto + 5, largo, 2))
             luz = min(1.0, t / .4, max(0.0, (4.0 - t) / .5))
             lz.set_alpha(int(255 * luz))
             pantalla = pygame.display.get_surface()
             w, h = pantalla.get_size()
-            k = min(w / ANCHO, h / ALTO)
-            img = pygame.transform.scale(lz, (int(ANCHO * k), int(ALTO * k)))
+            k = min(w / lw, h / lh)
+            img = pygame.transform.scale(lz, (round(lw * k), round(lh * k)))
             pantalla.fill((0, 0, 0))
             pantalla.blit(img, img.get_rect(center=(w // 2, h // 2)))
             pygame.display.flip()
@@ -4464,41 +4466,6 @@ class Juego:
             return True
         return self._orden_z(cmd)
 
-    # ---------- contador fps ----------
-    _pintar_f, marcas, trabajo = pintar_hd, [], 0
-    def pintar_hd(self, tam, ox, oy):
-        self._pintar_f(tam, ox, oy)
-        if "ANDROID_ARGUMENT" in os.environ:
-            ahora = pygame.time.get_ticks()
-            self.marcas = [t for t in self.marcas if ahora - t < 1000] + [ahora]
-            w, h = self.ventana.get_size()
-            texto = f"{len(self.marcas)} FPS  {self.trabajo} ms  {w}x{h}"
-            self.ventana.blit(self.fuente.render(texto, False, (255, 255, 255), (0, 0, 0)), (w // 3, 0))
-
-    # ---------- medidor ----------
-    partes = {}
-    def _crono(nombre, f):
-        def envuelta(*a, **k):
-            reloj = __import__("time").perf_counter
-            t = reloj()
-            r = f(*a, **k)
-            Juego.partes[nombre] = Juego.partes.get(nombre, 0) * .9 + (reloj() - t) * 100
-            return r
-        return envuelta
-    actualizar = _crono("logica", actualizar)
-    dibujar_mapa = _crono("mapa", dibujar_mapa)
-    dibujar_panel = _crono("panel", dibujar_panel)
-    dibujar_menu = _crono("menu", dibujar_menu)
-    mostrar = _crono("mostrar", mostrar)
-    pintar_hd = _crono("hd", pintar_hd)
-    pygame.display.flip = _crono("flip", pygame.display.flip)
-    _pintar_m = pintar_hd
-    def pintar_hd(self, tam, ox, oy):
-        self._pintar_m(tam, ox, oy)
-        if self.tactil:
-            texto = "  ".join(f"{n} {v:.1f}" for n, v in self.partes.items())
-            self.ventana.blit(self.fuente.render(texto, False, (255, 255, 0), (0, 0, 0)), (10, 20))
-
     # ---------- panel en cache ----------
     capa_mapa, clave_panel, hora_panel = None, None, 0
     _panel_c = dibujar_panel
@@ -4519,6 +4486,12 @@ class Juego:
             self.textos_hd.extend([list(t) for t in self.textos_panel])
             self.vista(self.margen)
 
+    # ---------- carga a pantalla completa ----------
+    _musica_c = musica
+    def musica(self, n):
+        self.medir(*self.ventana.get_size())
+        self._musica_c(n)
+
     # ---------- bucle ----------
     def correr(self):
         self.chica = pygame.font.Font(None, 17)
@@ -4530,7 +4503,6 @@ class Juego:
         activo = True
         while activo:
             dt = min(reloj.tick(60) / 1000, .05)
-            self.trabajo = reloj.get_rawtime()
             for e in pygame.event.get():
                 if e.type == pygame.QUIT:
                     activo = False
