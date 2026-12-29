@@ -8,7 +8,7 @@
 
 A pixel art arcade game by Exiro's Team, written in Python with pygame.
 
-[**Download for Windows**](../../releases/latest/download/Lumbre-Windows.zip) · [**Download for Linux**](../../releases/latest/download/Lumbre-Linux.tar.gz)
+[**Download for Windows**](../../releases/latest/download/Lumbre-Windows.zip) · [**Download for Linux**](../../releases/latest/download/Lumbre-Linux.tar.gz) · [**Download for Android**](../../releases/latest/download/Lumbre-Android.apk)
 
 <img src="screenshots/menu.png" width="80%" alt="Main menu">
 
@@ -20,9 +20,10 @@ A pixel art arcade game by Exiro's Team, written in Python with pygame.
 - **5 bonus stages** to unlock
 - A **new random maze** every time you play
 - **Normal** and **Hardcore** modes
-- **Keyboard and controller** support, with remappable controls
+- **Keyboard and controller** support on PC, with remappable controls
+- **Touch controls** on Android: swipe or on-screen d-pad
 - **English, Spanish, French and Arabic**
-- Up to **4K**, with a wide layout for ultrawide screens
+- Up to **4K** on PC, with a wide layout for ultrawide screens
 - Graphics, music and sound effects generated in code
 
 ## Screenshots
@@ -36,6 +37,8 @@ A pixel art arcade game by Exiro's Team, written in Python with pygame.
 **Windows:** extract the zip and open `Lumbre.exe`. The file is not signed, so Windows may show a warning: choose *More info* and then *Run anyway*.
 
 **Linux:** extract the archive and run `./Lumbre` once. It will then appear in your app launcher. Requires glibc 2.35 or newer.
+
+**Android:** download the APK and open it. If asked, allow your browser or file manager to install unknown apps. Requires Android 5.0 or newer. Uninstalling the game deletes your progress.
 
 ## Run from source
 
