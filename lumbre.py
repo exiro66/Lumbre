@@ -4473,6 +4473,30 @@ class Juego:
             texto = f"{len(self.marcas)} FPS  {self.trabajo} ms  {w}x{h}"
             self.ventana.blit(self.fuente.render(texto, False, (255, 255, 255), (0, 0, 0)), (w // 3, 0))
 
+    # ---------- medidor ----------
+    partes = {}
+    def _crono(nombre, f):
+        def envuelta(*a, **k):
+            reloj = __import__("time").perf_counter
+            t = reloj()
+            r = f(*a, **k)
+            Juego.partes[nombre] = Juego.partes.get(nombre, 0) * .9 + (reloj() - t) * 100
+            return r
+        return envuelta
+    actualizar = _crono("logica", actualizar)
+    dibujar_mapa = _crono("mapa", dibujar_mapa)
+    dibujar_panel = _crono("panel", dibujar_panel)
+    dibujar_menu = _crono("menu", dibujar_menu)
+    mostrar = _crono("mostrar", mostrar)
+    pintar_hd = _crono("hd", pintar_hd)
+    pygame.display.flip = _crono("flip", pygame.display.flip)
+    _pintar_m = pintar_hd
+    def pintar_hd(self, tam, ox, oy):
+        self._pintar_m(tam, ox, oy)
+        if self.tactil:
+            texto = "  ".join(f"{n} {v:.1f}" for n, v in self.partes.items())
+            self.ventana.blit(self.fuente.render(texto, False, (255, 255, 0), (0, 0, 0)), (10, 20))
+
     # ---------- bucle ----------
     def correr(self):
         self.chica = pygame.font.Font(None, 17)
