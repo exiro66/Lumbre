@@ -1,0 +1,51 @@
+name: Android
+on: workflow_dispatch
+jobs:
+  apk:
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+      - name: Preparar
+        run: |
+          python -m py_compile lumbre.py
+          sudo apt-get update
+          sudo apt-get install -y autoconf automake libtool libtool-bin pkg-config cmake gettext zip unzip zlib1g-dev libncurses-dev libffi-dev libssl-dev
+          pip install buildozer==1.5.0 cython==0.29.36 setuptools
+          mkdir apk
+          cp lumbre.py apk/main.py
+          cp kufi.ttf icon.png FONT_LICENSE.txt apk/
+          cat > apk/buildozer.spec <<'EOF'
+          [app]
+          title = Lumbre
+          package.name = lumbre
+          package.domain = io.github.exiro66
+          source.dir = .
+          source.include_exts = py,ttf,png,txt
+          version = 1.0
+          requirements = python3,pygame
+          icon.filename = icon.png
+          orientation = landscape
+          fullscreen = 1
+          android.presplash_color = #000000
+          android.api = 33
+          android.minapi = 21
+          android.ndk = 25b
+          android.archs = arm64-v8a, armeabi-v7a
+          android.accept_sdk_license = True
+          p4a.branch = v2024.01.21
+          [buildozer]
+          log_level = 2
+          EOF
+      - name: Compilar
+        run: cd apk && buildozer android debug
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Lumbre-Android
+          path: apk/bin/*.apk
