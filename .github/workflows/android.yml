@@ -29,7 +29,7 @@ jobs:
           source.dir = .
           source.include_exts = py,ttf,png,txt
           version = 1.0
-          requirements = python3,pygame
+          requirements = python3==3.10.12,hostpython3==3.10.12,pygame
           icon.filename = icon.png
           orientation = landscape
           fullscreen = 1
@@ -44,7 +44,13 @@ jobs:
           log_level = 2
           EOF
       - name: Compilar
-        run: cd apk && buildozer android debug
+        run: |
+          cd apk
+          buildozer android debug > ../registro.txt 2>&1 || {
+            echo "=== ERRORES ==="
+            grep -E -B4 -A2 "fatal error|error:" ../registro.txt | grep -v "print-multi" | cut -c1-250 | tail -n 60
+            exit 1
+          }
       - uses: actions/upload-artifact@v4
         with:
           name: Lumbre-Android
