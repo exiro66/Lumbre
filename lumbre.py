@@ -3940,7 +3940,7 @@ class Juego:
         if "ANDROID_ARGUMENT" in os.environ:
             w, h = pygame.display.get_desktop_sizes()[0]
             ancho = int(ALTO * max(w, h) / min(w, h)) // 2 * 2
-            return (ancho * 2, ALTO * 2), pygame.FULLSCREEN | pygame.SCALED
+            return (ancho, ALTO), pygame.FULLSCREEN | pygame.SCALED
         if not completa:
             return (tam or (ANCHO * 3, ALTO * 3)), pygame.RESIZABLE
         mw, mh = pygame.display.get_desktop_sizes()[0]
@@ -4067,7 +4067,9 @@ class Juego:
         dato = NIVELES[self.nivel - 1]
         self.amplio.blit(self.paisaje(dato[4], dato[1], False), (0, 0))
         self.vista(self.margen)
-        previo, capa = self.lienzo, pygame.Surface((ANCHO, ALTO))
+        if self.capa_mapa is None:
+            self.capa_mapa = pygame.Surface((ANCHO, ALTO))
+        previo, capa = self.lienzo, self.capa_mapa
         self.lienzo = capa
         self._mapa20()
         self.lienzo = previo
@@ -4496,6 +4498,26 @@ class Juego:
         if self.tactil:
             texto = "  ".join(f"{n} {v:.1f}" for n, v in self.partes.items())
             self.ventana.blit(self.fuente.render(texto, False, (255, 255, 0), (0, 0, 0)), (10, 20))
+
+    # ---------- panel en cache ----------
+    capa_mapa, clave_panel, hora_panel = None, None, 0
+    _panel_c = dibujar_panel
+    def dibujar_panel(self):
+        if not self.margen or "ANDROID_ARGUMENT" not in os.environ:
+            return self._panel_c()
+        ahora = pygame.time.get_ticks()
+        clave = (self.nivel, self.estado, self.vidas, self.rescatadas, self.margen)
+        x = self.margen * 2 + 270
+        if clave != self.clave_panel or ahora - self.hora_panel >= 125:
+            n = len(self.textos_hd)
+            self._panel_c()
+            self.clave_panel, self.hora_panel = clave, ahora
+            self.foto_panel = self.amplio.subsurface((x, 0, ANCHO - 270, ALTO)).copy()
+            self.textos_panel = [list(t) for t in self.textos_hd[n:]]
+        else:
+            self.amplio.blit(self.foto_panel, (x, 0))
+            self.textos_hd.extend([list(t) for t in self.textos_panel])
+            self.vista(self.margen)
 
     # ---------- bucle ----------
     def correr(self):
