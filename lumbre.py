@@ -1680,9 +1680,12 @@ class Juego:
         dx = dy = 0
         if self.sacudida > 0 and self.aj["temblor"]:
             dx, dy = random.randint(-7, 7), random.randint(-7, 7)
-        self.ventana.fill((0, 0, 0))
-        self.ventana.blit(pygame.transform.scale(self.lienzo if self.amplio is None else self.amplio, tam),
-                          ((w - tam[0]) // 2 + dx, (h - tam[1]) // 2 + dy))
+        fuente = self.lienzo if self.amplio is None else self.amplio
+        if tam == (w, h) and not dx and not dy and fuente.get_bitsize() == self.ventana.get_bitsize():
+            pygame.transform.scale(fuente, tam, self.ventana)
+        else:
+            self.ventana.fill((0, 0, 0))
+            self.ventana.blit(pygame.transform.scale(fuente, tam), ((w - tam[0]) // 2 + dx, (h - tam[1]) // 2 + dy))
         self.pintar_hd(tam, (w - tam[0]) // 2 + dx, (h - tam[1]) // 2 + dy)
         pygame.display.flip()
         self.medir(w, h)
@@ -3934,6 +3937,10 @@ class Juego:
         self._mostrar15()
     modo_actual = None
     def modo_video(self, completa, tam):
+        if "ANDROID_ARGUMENT" in os.environ:
+            w, h = pygame.display.get_desktop_sizes()[0]
+            ancho = int(ALTO * max(w, h) / min(w, h)) // 2 * 2
+            return (ancho * 2, ALTO * 2), pygame.FULLSCREEN | pygame.SCALED
         if not completa:
             return (tam or (ANCHO * 3, ALTO * 3)), pygame.RESIZABLE
         mw, mh = pygame.display.get_desktop_sizes()[0]
@@ -4345,7 +4352,7 @@ class Juego:
         if e.type in (pygame.FINGERDOWN, pygame.FINGERMOTION, pygame.FINGERUP):
             w, h = self.ventana.get_size()
             dedo, pos = e.finger_id, (e.x * w, e.y * h)
-        elif getattr(e, "touch", False):
+        elif "ANDROID_ARGUMENT" in os.environ or getattr(e, "touch", False):
             return True
         else:
             dedo, pos = "raton", e.pos
@@ -4361,13 +4368,19 @@ class Juego:
                 self.cruz(pos)
             elif papel == "desliza":
                 dx, dy = pos[0] - self.ancla[0], pos[1] - self.ancla[1]
-                if max(abs(dx), abs(dy)) > self.ventana.get_height() * .04:
+                if max(abs(dx), abs(dy)) > self.ventana.get_height() * .025 and max(abs(dx), abs(dy)) > min(abs(dx), abs(dy)) * 1.25:
                     self.ancla = pos
                     self.girar((1 if dx > 0 else -1, 0) if abs(dx) > abs(dy) else (0, 1 if dy > 0 else -1))
             return True
         self.con_mando = False
-        for nom, r in self.zonas().items():
-            if r.collidepoint(pos):
+        z = self.zonas()
+        if "izq" in z and pygame.Rect(z["izq"].x, z["arriba"].y, z["izq"].w * 3, z["izq"].w * 3).collidepoint(pos):
+            self.dedos[dedo] = "cruz"
+            self.cruz(pos)
+            return True
+        for nom, r in z.items():
+            extra = r.w // 2 if nom in ("pausa", "atras") else r.w // 6
+            if r.inflate(extra, extra).collidepoint(pos):
                 if nom in ("arriba", "abajo", "izq", "der"):
                     self.dedos[dedo] = "cruz"
                     self.cruz(pos)
@@ -4449,6 +4462,17 @@ class Juego:
             return True
         return self._orden_z(cmd)
 
+    # ---------- contador fps ----------
+    _pintar_f, marcas, trabajo = pintar_hd, [], 0
+    def pintar_hd(self, tam, ox, oy):
+        self._pintar_f(tam, ox, oy)
+        if "ANDROID_ARGUMENT" in os.environ:
+            ahora = pygame.time.get_ticks()
+            self.marcas = [t for t in self.marcas if ahora - t < 1000] + [ahora]
+            w, h = self.ventana.get_size()
+            texto = f"{len(self.marcas)} FPS  {self.trabajo} ms  {w}x{h}"
+            self.ventana.blit(self.fuente.render(texto, False, (255, 255, 255), (0, 0, 0)), (w // 3, 0))
+
     # ---------- bucle ----------
     def correr(self):
         self.chica = pygame.font.Font(None, 17)
@@ -4460,6 +4484,7 @@ class Juego:
         activo = True
         while activo:
             dt = min(reloj.tick(60) / 1000, .05)
+            self.trabajo = reloj.get_rawtime()
             for e in pygame.event.get():
                 if e.type == pygame.QUIT:
                     activo = False
