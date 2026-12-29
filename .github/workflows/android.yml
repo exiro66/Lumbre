@@ -17,10 +17,11 @@ jobs:
           python -m py_compile lumbre.py
           sudo apt-get update
           sudo apt-get install -y autoconf automake libtool libtool-bin pkg-config cmake gettext zip unzip zlib1g-dev libncurses-dev libffi-dev libssl-dev
-          pip install buildozer==1.5.0 cython==0.29.36 setuptools
+          pip install buildozer==1.5.0 cython==0.29.36 setuptools pillow
           mkdir apk
           cp lumbre.py apk/main.py
           cp kufi.ttf icon.png FONT_LICENSE.txt apk/
+          python -c "from PIL import Image; Image.new('RGB', (16, 16)).save('apk/splash.png')"
           cat > apk/buildozer.spec <<'EOF'
           [app]
           title = Lumbre
@@ -31,6 +32,7 @@ jobs:
           version = 1.0
           requirements = python3==3.10.12,hostpython3==3.10.12,pygame
           icon.filename = icon.png
+          presplash.filename = splash.png
           orientation = landscape
           fullscreen = 1
           android.presplash_color = #000000
